@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>استبانة حملة الفجر</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: #070b14;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 14px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #111827;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      text-align: center;
+    }
+    #reader {
+      width: 100%;
+      min-height: 220px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #000;
+    }
+    .btn {
+      background: #10b981;
+      color: #042f1a;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: #1f2937;
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    label {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #cbd5e1;
+    }
+    input, select, textarea {
+      width: 100%;
+      background: #0b101d;
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    textarea {
+      min-height: 75px;
+      resize: vertical;
+    }
+    .status {
+      padding: 12px;
+      border-radius: 12px;
+      font-weight: 800;
+      text-align: center;
+      background: rgba(255,255,255,0.06);
+    }
+  </style>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+</head>
+<body>
+  <form class="card" id="surveyForm">
+    <div class="title">استبانة حملة الفجر والماسح</div>
+
+    <div id="reader"></div>
+    <button class="btn btn-secondary" id="scanBtn" type="button">فتح الماسح لقراءة الرمز</button>
+
+    <div>
+      <label for="codeInput">الرقم / رمز QR الممسوح</label>
+      <input type="text" id="codeInput" name="code" placeholder="امسح الرمز أو اكتب الرقم">
+    </div>
+
+    <div>
+      <label for="nameInput">الاسم</label>
+      <input type="text" id="nameInput" name="name" placeholder="اكتب الاسم">
+    </div>
+
+    <div>
+      <label for="ratingInput">التقييم</label>
+      <select id="ratingInput" name="rating">
+        <option value="ممتاز">ممتاز</option>
+        <option value="جيد جداً">جيد جداً</option>
+        <option value="جيد">جيد</option>
+        <option value="يحتاج تحسين">يحتاج تحسين</option>
+      </select>
+    </div>
+
+    <div>
+      <label for="notesInput">الإجابة / الملاحظات</label>
+      <textarea id="notesInput" name="notes" placeholder="اكتب ملاحظاتك أو إجابتك هنا"></textarea>
+    </div>
+
+    <button class="btn" id="submitBtn" type="submit">إرسال الاستبانة</button>
+    <div class="status" id="status">جاهز</div>
+  </form>
+
+  <script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxNj-SBJajvA_TRh96znPSRvHXNOMwow0hqWYXFthbolgFHhD8xYb1J7EXkOhpa9qOF/exec";
+    const statusEl = document.getElementById("status");
+    const codeInput = document.getElementById("codeInput");
+    const scanner = new Html5Qrcode("reader");
+
+    document.getElementById("scanBtn").addEventListener("click", async () => {
+      statusEl.textContent = "جاري تشغيل الكاميرا...";
+      try {
+        if (scanner.isScanning) await scanner.stop();
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          async (decodedText) => {
+            const clean = String(decodedText || "").trim();
+            if (!clean) return;
+            codeInput.value = clean;
+            statusEl.textContent = "تم قراءة الرمز: " + clean;
+            try {
+              if (scanner.isScanning) await scanner.stop();
+            } catch (e) {}
+          },
+          () => {}
+        );
+        statusEl.textContent = "وجّه الكاميرا نحو رمز QR";
+      } catch (e) {
+        statusEl.textContent = "تعذر فتح الكاميرا على هذا الجهاز";
+      }
+    });
+
+    document.getElementById("surveyForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      statusEl.textContent = "جاري الإرسال...";
+
+      const payload = {
+        code: codeInput.value.trim(),
+        name: document.getElementById("nameInput").value.trim(),
+        rating: document.getElementById("ratingInput").value,
+        notes: document.getElementById("notesInput").value.trim()
+      };
+
+      try {
+        const res = await fetch(WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        statusEl.textContent = data.message || "تم حفظ الاستبانة";
+        document.getElementById("surveyForm").reset();
+      } catch (err) {
+        statusEl.textContent = "تعذر إرسال الاستبانة — تحقق من نشر Apps Script";
+      }
+    });
+  </script>
+</body>
+</html>
