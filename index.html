@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>حملة الفجر</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: #070b14;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 14px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #111827;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 18px;
+      padding: 18px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #reader {
+      width: 100%;
+      min-height: 240px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #000;
+    }
+    .btn {
+      background: #10b981;
+      color: #042f1a;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 20px;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .status {
+      padding: 12px;
+      border-radius: 12px;
+      font-weight: 800;
+      background: rgba(255,255,255,0.06);
+    }
+  </style>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size:1.1rem;font-weight:800;">حملة الفجر</div>
+    <div id="reader"></div>
+    <button class="btn" id="startBtn" type="button">تشغيل الكاميرا</button>
+    <div class="status" id="status">جاهز</div>
+  </div>
+
+  <script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxNj-SBJajvA_TRh96znPSRvHXNOMwow0hqWYXFthbolgFHhD8xYb1J7EXkOhpa9qOF/exec";
+    const statusEl = document.getElementById("status");
+    const scanner = new Html5Qrcode("reader");
+    let busy = false;
+    let lastCode = "";
+    let lastTime = 0;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+      } catch (e) {}
+    }
+
+    function strongScanSound() {
+      try {
+        if (navigator.vibrate) navigator.vibrate(140);
+      } catch (e) {}
+
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        osc.type = "square";
+        osc.frequency.setValueAtTime(1320, now);
+        osc.frequency.setValueAtTime(1760, now + 0.07);
+
+        gain.gain.setValueAtTime(0.75, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } catch (e) {}
+    }
+
+    function playTone(type) {
+      try {
+        if (navigator.vibrate) {
+          if (type === "warn") navigator.vibrate([80, 60, 80]);
+          else if (type === "err") navigator.vibrate([140, 70, 140]);
+        }
+      } catch (e) {}
+
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === "warn") {
+          osc.type = "square";
+          osc.frequency.setValueAtTime(650, now);
+          osc.frequency.setValueAtTime(650, now + 0.12);
+          gain.gain.setValueAtTime(0.45, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        } else if (type === "err") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(250, now);
+          gain.gain.setValueAtTime(0.55, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }
+      } catch (e) {}
+    }
+
+    async function sendCode(code) {
+      const now = Date.now();
+      const clean = String(code || "").trim();
+      if (!clean || busy) return;
+      if (clean === lastCode && now - lastTime < 2500) return;
+
+      busy = true;
+      lastCode = clean;
+      lastTime = now;
+
+      strongScanSound();
+      statusEl.textContent = "جاري التسجيل...";
+
+      try {
+        const res = await fetch(WEB_APP_URL + "?qrData=" + encodeURIComponent(clean), { method: "GET" });
+        const data = await res.json();
+
+        if (data.status === "warning") {
+          playTone("warn");
+        } else if (data.status === "error") {
+          playTone("err");
+        }
+
+        statusEl.textContent = data.message || "تم التسجيل";
+      } catch (e) {
+        playTone("err");
+        statusEl.textContent = "خطأ في الاتصال";
+      }
+
+      setTimeout(() => { busy = false; }, 1000);
+    }
+
+    document.getElementById("startBtn").addEventListener("click", async () => {
+      statusEl.textContent = "جاري فتح الكاميرا...";
+      ensureAudio();
+
+      try {
+        if (scanner.isScanning) await scanner.stop();
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 240 } },
+          (text) => sendCode(text),
+          () => {}
+        );
+        statusEl.textContent = "وجّه الكاميرا نحو الرمز";
+      } catch (e) {
+        statusEl.textContent = "تعذر فتح الكاميرا على هذا الجهاز";
+      }
+    });
+  </script>
+</body>
+</html>
